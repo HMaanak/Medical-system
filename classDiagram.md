@@ -1,297 +1,198 @@
 # Medical Imaging Processing System
 
-A clean, extensible Java design for processing hierarchical imaging data through configurable processing pipelines.
+This repository contains a **Java-based medical imaging processing system** using **Composite** and **Chain of Responsibility** design patterns.
+It demonstrates a scalable and maintainable way to process imaging exams composed of multiple elements.
 
-This project is **domain-agnostic**: no medical knowledge is required. Imaging data is treated as structured binary data with metadata, processed through ordered steps.
 
+## Table of Contents
 
-## ✨ Key Capabilities
+* [Overview](#overview)
+* [Design Patterns](#design-patterns)
+* [Class Diagram](#class-diagram)
+* [Classes](#classes)
 
-* Hierarchical data processing (single element or group treated uniformly)
-* Configurable, ordered processing pipelines
-* Early termination on failure
-* Structured, auditable processing reports
-* Batch execution with aggregated statistics
+  * [Element](#1-element-interface-composite-pattern)
+  * [ImagingElement](#2-imagingelement-class-leaf--composite-composite-pattern)
+  * [ImagingExam](#3-imagingexam-class-composite-root-composite--chain-of-responsibility)
+  * [ElementProcessor](#4-elementprocessor-interface-chain-of-responsibility)
+  * [Processors](#5-processors-classes-concrete-handlers-chain-of-responsibility)
+  * [ProcessingResult](#6-processingresult-class-value-object)
+  * [Pipeline](#7-pipeline-class-executes-chain)
+  * [Platform](#8-platform-class-application--batch-runner)
 
 
-## 🧱 Architecture Overview
+## Overview
 
-The system separates responsibilities into four concerns:
+* The system processes **medical imaging exams** (CT, MRI, etc.), each containing multiple imaging elements.
+* Each element is validated, normalized, noise-reduced, scored for quality, and optionally flagged.
+* Exams are processed using a **pipeline** of processors, and results are stored per element.
+* The system can report failed exams, processed exams, and aggregate quality scores.
 
-1. **Structure** – how imaging data is organized and traversed
-2. **Processing** – what operations are applied to data
-3. **Sequencing** – in which order operations run
-4. **Coordination** – how multiple exams are executed and aggregated
 
-Each concern is handled by a dedicated abstraction.
+## Design Patterns
 
+* **Composite Pattern:**
 
-## 📦 Core Types
+  * `Element` interface, `ImagingElement` class, and `ImagingExam` class
+  * Allows **nested imaging elements** to be processed uniformly.
 
-### 1️⃣ `Element`
+* **Chain of Responsibility / Pipeline:**
 
-**Type:** Interface
-**Implements:** —
-**Extended by:** `ImagingElement`, `ImagingExam` (indirectly as root container)
+  * `ElementProcessor` interface and concrete processor classes
+  * `Pipeline` executes processors in order, stopping if a critical failure occurs
 
-**Role:** Structural abstraction for all imaging units (leaf or container).
 
-#### Methods
+## Class Diagram
 
-```java
-List<Element> getChildren();
-void accept(ElementProcessor processor, ImagingExam exam);
-```
+The system is organized into the following classes:
 
-**Constraints:**
 
-* `getChildren()` never returns `null`
-* Leaf elements return an empty list
-* `accept()` must:
+### 1. Element (Interface – Composite Pattern)
 
-  * Apply the processor to itself
-  * Delegate traversal to children
-  * Never decide execution order or stop conditions
+**Role:** Component of composite structure
 
+**Methods:**
 
-### 2️⃣ `ImagingExam`
+| Name                      | Return Type     | Visibility | Description                                                                  |
+| ------------------------- | --------------- | ---------- | ---------------------------------------------------------------------------- |
+| `getChildren()`           | `List<Element>` | public     | Returns children elements                                                    |
+| `accept(processor, exam)` | `boolean`       | public     | Accepts a processor and executes processing on this element and its children |
 
-**Type:** Concrete Class
-**Implements:** none (owns `Element` instances)
-**Extends:** —
 
-**Role:** Execution owner and composite root.
+### 2. ImagingElement (Class – Leaf / Composite – Composite Pattern)
 
-#### Fields
+**Extends / Implements:** `Element`
 
-```java
-String examId;                 // non-null, unique
-String patientId;              // opaque identifier
-String examType;               // metadata only (no branching)
-long timestamp;                // epoch millis
-List<Element> elements;        // root elements
-Map<String, ProcessingResult> report;
-```
+**Fields:**
 
-#### Methods
+| Name           | Type                 | Constraint / Notes                    |
+| -------------- | -------------------- | ------------------------------------- |
+| `elementId`    | `String`             | Unique ID of the element              |
+| `rawData`      | `byte[]`             | Imaging raw data                      |
+| `metaData`     | `Map<String,Object>` | Optional metadata (default empty map) |
+| `children`     | `List<Element>`      | Child elements (default empty list)   |
+| `qualityScore` | `double`             | Score between 0 and 100, default 0    |
 
-```java
-void process(Pipeline pipeline);
-Map<String, ProcessingResult> getReport();
-```
+**Methods:**
 
-**Responsibilities:**
+| Name                      | Return Type          | Visibility | Description                                                               |
+| ------------------------- | -------------------- | ---------- | ------------------------------------------------------------------------- |
+| `accept(processor, exam)` | `boolean`            | public     | Processes this element using the processor, then recursively its children |
+| `getChildren()`           | `List<Element>`      | public     | Returns child elements                                                    |
+| `getQualityScore()`       | `double`             | public     | Getter for quality score                                                  |
+| `setQualityScore(score)`  | `void`               | public     | Setter for quality score                                                  |
+| `getElementId()`          | `String`             | public     | Getter for element ID                                                     |
+| `getRawData()`            | `byte[]`             | public     | Getter for raw data                                                       |
+| `getMetaData()`           | `Map<String,Object>` | public     | Getter for metadata                                                       |
 
-* Owns the processing lifecycle
-* Owns the processing report
-* Delegates execution to a pipeline
 
-**Does NOT:**
+### 3. ImagingExam (Class – Composite Root – Composite + Chain of Responsibility)
 
-* Traverse elements directly
-* Apply processing logic
-* Decide step ordering
+**Fields:**
 
+| Name        | Type                            | Constraint / Notes                       |
+| ----------- | ------------------------------- | ---------------------------------------- |
+| `examId`    | `String`                        | Unique exam ID                           |
+| `patientId` | `String`                        | Patient identifier                       |
+| `examType`  | `String`                        | Type of exam (CT, MRI, etc.)             |
+| `timeStamp` | `long`                          | Exam timestamp                           |
+| `elements`  | `List<Element>`                 | List of top-level elements               |
+| `report`    | `Map<String, ProcessingResult>` | Stores results per element per processor |
 
-### 3️⃣ `ImagingElement`
+**Methods:**
 
-**Type:** Concrete Class
-**Implements:** `Element`
-**Extends:** —
+| Name                                        | Return Type                    | Visibility | Description                                   |
+| ------------------------------------------- | ------------------------------ | ---------- | --------------------------------------------- |
+| `process(pipeline)`                         | `void`                         | public     | Executes pipeline on all elements             |
+| `hasFailed()`                               | `boolean`                      | public     | True if any result has status `FAILED`        |
+| `addResult(processorName, element, result)` | `void`                         | public     | Adds result for a given element and processor |
+| `getAverageQualityScore()`                  | `double`                       | public     | Computes average quality of all elements      |
+| `getExamId()`                               | `String`                       | public     | Getter                                        |
+| `getPatientId()`                            | `String`                       | public     | Getter                                        |
+| `getExamType()`                             | `String`                       | public     | Getter                                        |
+| `getTimeStamp()`                            | `long`                         | public     | Getter                                        |
+| `getElements()`                             | `List<Element>`                | public     | Getter                                        |
+| `getReport()`                               | `Map<String,ProcessingResult>` | public     | Getter                                        |
 
-**Role:** Leaf or intermediate node in the imaging hierarchy.
 
-#### Fields
+### 4. ElementProcessor (Interface – Chain of Responsibility)
 
-```java
-String elementId;                     // non-null
-byte[] rawData;                      // may be null pre-validation
-Map<String, Object> metadata;         // non-null
-double qualityScore;                  // 0.0 <= score <= 100.0
-List<Element> children;               // child elements
-```
+**Methods:**
 
-#### Methods
+| Name                     | Return Type | Visibility | Description                                        |
+| ------------------------ | ----------- | ---------- | -------------------------------------------------- |
+| `process(element, exam)` | `boolean`   | public     | Process an element; returns false to stop pipeline |
 
-```java
-List<Element> getChildren();
-void accept(ElementProcessor processor, ImagingExam exam);
-String toString();
-```
 
-**Behavior:**
+### 5. Processors (Classes – Concrete Handlers – Chain of Responsibility)
 
-* Applies the processor to itself
-* Recursively delegates to children
+**Implements:** `ElementProcessor`
 
-**Important:**
+| Class                  | Description                                           |
+| ---------------------- | ----------------------------------------------------- |
+| `DataIntegrityChecker` | Checks if raw data exists; sets `FAILED` if missing   |
+| `Normalizer`           | Normalizes metadata fields                            |
+| `NoiseReducer`         | Reduces noise in raw data                             |
+| `QualityScorer`        | Computes quality score based on raw data and metadata |
+| `Flagger`              | Flags elements below a threshold quality              |
 
-* Holds data only
-* Contains no business rules
-* Contains no sequencing logic
 
+### 6. ProcessingResult (Class – Value Object)
 
-### 4️⃣ `ElementProcessor`
+**Fields:**
 
-**Type:** Interface
-**Implemented by:** All processing steps
+| Name       | Type                 | Notes                          |
+| ---------- | -------------------- | ------------------------------ |
+| `stepName` | `String`             | Processor name                 |
+| `status`   | `Status` enum        | `SUCCESS`, `FAILED`, `SKIPPED` |
+| `message`  | `String`             | Description                    |
+| `metrics`  | `Map<String,Number>` | Optional numeric metrics       |
 
-**Role:** Defines a single, stateless processing operation.
+**Methods:**
 
-#### Method
+* Getters for all fields
 
-```java
-boolean process(ImagingElement element, ImagingExam exam);
-```
 
-**Return Contract:**
+### 7. Pipeline (Class – Executes Chain)
 
-* `true` → continue pipeline
-* `false` → stop pipeline immediately
+**Fields:**
 
-**Constraints:**
+| Name    | Type                     | Notes              |
+| ------- | ------------------------ | ------------------ |
+| `steps` | `List<ElementProcessor>` | Ordered processors |
 
-* Stateless
-* Does not traverse elements
-* Updates the exam report
+**Methods:**
 
+| Name            | Return Type | Visibility | Description                                                               |
+| --------------- | ----------- | ---------- | ------------------------------------------------------------------------- |
+| `execute(exam)` | `void`      | public     | Traverses elements, executes processors in order, stops if failure occurs |
 
-### 5️⃣ `Pipeline`
 
-**Type:** Concrete Class
-**Implements:** —
-**Extends:** —
+### 8. Platform (Class – Application / Batch Runner)
 
-**Role:** Execution controller and sequencing owner.
+**Fields:**
 
-#### Fields
+| Name             | Type                 | Notes                        |
+| ---------------- | -------------------- | ---------------------------- |
+| `exams`          | `Queue<ImagingExam>` | Exams to process             |
+| `failedExams`    | `List<ImagingExam>`  | Failed exams                 |
+| `processedExams` | `List<ImagingExam>`  | Successfully processed exams |
 
-```java
-List<ElementProcessor> steps;   // ordered processing steps
-```
+**Methods:**
 
-#### Methods
+| Name                     | Return Type         | Visibility | Description                                                         |
+| ------------------------ | ------------------- | ---------- | ------------------------------------------------------------------- |
+| `addExam(exam)`          | `void`              | public     | Adds exam to queue                                                  |
+| `processExams(pipeline)` | `void`              | public     | Processes all exams through pipeline, separates failed vs processed |
+| `findAverageScore()`     | `double`            | public     | Computes average quality score for all processed exams              |
+| `getFailedExams()`       | `List<ImagingExam>` | public     | Returns failed exams                                                |
+| `getProcessedExams()`    | `List<ImagingExam>` | public     | Returns processed exams                                             |
+| `printReports()`         | `void`              | public     | Prints detailed report of all exams                                 |
 
-```java
-void execute(ImagingExam exam);
-```
 
-**Behavior:**
+### Notes
 
-* Iterates processors in defined order
-* For each processor:
+* Composite pattern allows nested imaging elements.
+* Chain of responsibility executes processors in a pipeline with early stop on failure.
+* Designed for batch processing of medical imaging exams.
 
-  * Traverses all root elements via `accept()`
-* Stops execution if a processor returns `false`
-
-
-## 🧩 Concrete Processing Steps
-
-Each step implements `ElementProcessor` and is independently reusable.
-
-### `DataIntegrityChecker` (implements `ElementProcessor`)
-
-* Validates raw data existence and size
-* Fails fast on invalid data
-
-### `Normalizer` (implements `ElementProcessor`)
-
-* Ensures required metadata keys exist
-* Applies default values
-
-### `NoiseReducer` (implements `ElementProcessor`)
-
-* Modifies raw data using loops and math
-* Updates quality score
-
-### `QualityScorer` (implements `ElementProcessor`)
-
-* Computes final quality score
-* Stores numeric metrics
-
-### `Flagger` (implements `ElementProcessor`)
-
-* Flags low-quality elements
-* Never stops the pipeline
-
-
-## 📊 Reporting
-
-### `ProcessingResult`
-
-**Type:** Value Object
-
-#### Fields
-
-```java
-String stepName;
-Status status;                   // SUCCESS, FAILED, SKIPPED
-String message;
-Map<String, Number> metrics;
-```
-
-Used by `ImagingExam` to store structured results for each step.
-
-
-## 🚀 Batch Execution
-
-### `Platform` / `Application`
-
-**Type:** Coordinator Class
-
-#### Fields
-
-```java
-Queue<ImagingExam> exams;
-List<ImagingExam> failedExams;
-Map<String, List<ImagingExam>> examsPerType;
-```
-
-#### Methods
-
-```java
-void processExams(Pipeline pipeline);
-Map<String, Double> findAverageScorePerType();
-```
-
-**Responsibilities:**
-
-* Orchestrates batch execution
-* Aggregates statistics
-* Contains no processing logic
-
-
-## 🔄 Runtime Flow
-
-1. Platform dequeues an exam
-2. Exam invokes `pipeline.execute()`
-3. Pipeline iterates processors
-4. Each processor is applied via `Element.accept()`
-5. Elements recursively delegate to children
-6. Processor updates report and returns continue/stop
-7. Pipeline proceeds or terminates
-8. Platform aggregates results
-
-
-## 🛡️ Design Rules
-
-* Traversal, processing, and sequencing are strictly separated
-* Elements are passive data holders
-* Processors are stateless and single-responsibility
-* Pipelines are configurable and reusable
-* No `instanceof`, no `switch`, no branching on exam type
-
-
-## ✅ Extensibility
-
-* Add a new processing step → implement `ElementProcessor`
-* Change execution order → reorder pipeline steps
-* Add new element types → reuse `Element` contract
-* Extend reporting → evolve `ProcessingResult`
-
-No existing code needs modification.
-
-
-## 📌 Status
-
-This design is production-ready, exam-safe, and suitable for publication as a reference architecture on GitHub.
